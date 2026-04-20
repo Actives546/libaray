@@ -12,7 +12,11 @@
 import tkinter as tk
 from tkinter import filedialog, messagebox
 import os
-from config import FILE_TYPES, DEFAULT_FILE_TYPE, DEFAULT_FILENAME
+from config import (
+    FILE_TYPES, DEFAULT_FILE_TYPE, DEFAULT_FILENAME,
+    UNSAVED_MARKER, UNSAVED_TITLE_FORMAT, SAVED_TITLE_FORMAT,
+    WINDOW_TITLE
+)
 
 
 class FileOperations:
@@ -45,20 +49,126 @@ class FileOperations:
         
         # 当前文件名（用于显示在窗口标题中）
         self.current_filename = DEFAULT_FILENAME
+        
+        # ==========================================
+        # 未保存状态跟踪
+        # ==========================================
+        
+        # 标记是否有未保存的修改
+        # True: 有未保存的修改
+        # False: 已保存或无修改
+        self._is_modified = False
+        
+        # 保存原始内容的副本，用于比较是否有修改
+        # 每次新建、打开、保存文件时更新此值
+        self._original_content = ""
+        
+        # 标记是否是首次初始化（用于区分新建文件和实际修改）
+        self._is_initialized = False
 
     def update_window_title(self):
         """
         更新窗口标题
         ============
-        根据当前文件名更新窗口标题，
-        格式为："文件名 - 记事本"
+        根据当前文件名和未保存状态更新窗口标题：
+        - 有未保存修改："• 文件名 - 简易记事本"
+        - 已保存："文件名 - 简易记事本"
         """
         # 从文件路径中提取文件名
         if self.current_file:
             self.current_filename = os.path.basename(self.current_file)
         
+        # 根据是否有未保存的修改，选择不同的标题格式
+        if self._is_modified:
+            # 有未保存的修改，显示未保存标识
+            title = UNSAVED_TITLE_FORMAT.format(
+                marker=UNSAVED_MARKER,
+                filename=self.current_filename,
+                app_title=WINDOW_TITLE
+            )
+        else:
+            # 已保存或无修改，显示普通标题
+            title = SAVED_TITLE_FORMAT.format(
+                filename=self.current_filename,
+                app_title=WINDOW_TITLE
+            )
+        
         # 更新窗口标题
-        self.root_window.title(f"{self.current_filename} - 简易记事本")
+        self.root_window.title(title)
+
+    def _get_current_content(self):
+        """
+        获取当前文本内容（内部方法）
+        ==========================
+        获取文本区域的内容，并去掉 Tkinter 自动添加的末尾换行符。
+        
+        返回值:
+            处理后的文本内容字符串
+        """
+        # 获取所有文本内容
+        content = self.text_widget.get("1.0", tk.END)
+        
+        # Tkinter 的 Text 组件会自动在末尾添加一个换行符
+        # 我们需要去掉这个额外的换行符来获得准确的内容
+        if content.endswith("\n"):
+            content = content[:-1]
+        
+        return content
+
+    def check_modified(self):
+        """
+        检查内容是否有修改
+        =================
+        比较当前内容和原始内容，判断是否有修改。
+        这个方法会被频繁调用（每次文本改变时）。
+        
+        返回值:
+            True: 有修改
+            False: 无修改
+        """
+        # 获取当前内容
+        current_content = self._get_current_content()
+        
+        # 比较当前内容和原始内容
+        return current_content != self._original_content
+
+    def mark_as_saved(self):
+        """
+        标记为已保存
+        ============
+        在保存文件后调用此方法：
+        1. 更新原始内容为当前内容
+        2. 将未保存状态标记为 False
+        3. 更新窗口标题（去掉未保存标识）
+        """
+        # 更新原始内容为当前内容
+        self._original_content = self._get_current_content()
+        
+        # 标记为已保存
+        self._is_modified = False
+        
+        # 更新窗口标题（去掉未保存标识）
+        self.update_window_title()
+
+    def mark_as_modified(self):
+        """
+        标记为已修改
+        ============
+        在文本内容改变时调用此方法：
+        1. 检查是否真的有修改（避免不必要的状态更新）
+        2. 如果有修改，更新未保存状态
+        3. 更新窗口标题（添加未保存标识）
+        
+        注意：此方法不会直接修改 _original_content，
+              只有在保存时才会更新 _original_content。
+        """
+        # 检查是否真的有修改
+        has_changed = self.check_modified()
+        
+        # 只有当状态发生变化时才更新（优化性能）
+        if has_changed != self._is_modified:
+            self._is_modified = has_changed
+            self.update_window_title()
 
     def new_file(self, event=None):
         """
@@ -80,8 +190,8 @@ class FileOperations:
         # 重置当前文件名为默认名称
         self.current_filename = DEFAULT_FILENAME
         
-        # 更新窗口标题
-        self.update_window_title()
+        # 标记为已保存（新建文件是空的，没有修改）
+        self.mark_as_saved()
         
         # 返回"break"可以阻止事件继续传播（如果有的话）
         return "break"
@@ -131,8 +241,8 @@ class FileOperations:
                 # 更新当前文件路径
                 self.current_file = file_path
                 
-                # 更新窗口标题
-                self.update_window_title()
+                # 标记为已保存（刚打开的文件没有修改）
+                self.mark_as_saved()
                 
             except UnicodeDecodeError:
                 # 如果文件不是UTF-8编码，尝试使用GBK编码
@@ -143,7 +253,9 @@ class FileOperations:
                     self.text_widget.delete("1.0", tk.END)
                     self.text_widget.insert("1.0", content)
                     self.current_file = file_path
-                    self.update_window_title()
+                    
+                    # 标记为已保存（刚打开的文件没有修改）
+                    self.mark_as_saved()
                     
                 except Exception as e:
                     # 如果两种编码都失败，显示错误消息
@@ -187,6 +299,9 @@ class FileOperations:
                 # encoding='utf-8' 使用UTF-8编码保存，兼容性好
                 with open(self.current_file, mode='w', encoding='utf-8') as file:
                     file.write(content)
+                
+                # 标记为已保存
+                self.mark_as_saved()
                     
             except Exception as e:
                 # 捕获异常并显示错误消息
@@ -240,8 +355,8 @@ class FileOperations:
                 # 更新当前文件路径
                 self.current_file = file_path
                 
-                # 更新窗口标题
-                self.update_window_title()
+                # 标记为已保存
+                self.mark_as_saved()
                 
             except Exception as e:
                 # 捕获异常并显示错误消息
