@@ -198,6 +198,43 @@ class NotepadApp:
         # "WM_DELETE_WINDOW" 是用户点击关闭按钮时触发的协议
         # 我们将其绑定到 file_ops.exit_app 方法，确保一致的退出行为
         self.root.protocol("WM_DELETE_WINDOW", self.file_ops.exit_app)
+        
+        # ==============================
+        # 步骤8：绑定文本修改事件（用于未保存状态标识）
+        # ==============================
+        
+        # 绑定文本修改事件，用于更新未保存状态
+        # 当文本内容改变时，检查是否有未保存的修改，并更新窗口标题
+        
+        # 绑定 <<Modified>> 事件（文本内容被修改时触发）
+        self.text_widget.bind("<<Modified>>", self._on_text_modified)
+        
+        # 绑定键盘事件（按键释放时检查）
+        self.text_widget.bind("<KeyRelease>", self._on_text_modified)
+        
+        # 绑定鼠标事件（粘贴等操作后检查）
+        self.text_widget.bind("<ButtonRelease-1>", self._on_text_modified)
+        
+        # 初始化时标记为已保存（新建文件是空的，没有修改）
+        self.file_ops.mark_as_saved()
+
+    def _on_text_modified(self, event=None):
+        """
+        文本修改事件处理
+        ===============
+        当文本内容改变时调用此方法：
+        1. 重置 <<Modified>> 事件标志（如果需要）
+        2. 调用 file_ops.mark_as_modified() 检查是否有修改
+        3. 更新窗口标题（添加/移除未保存标识）
+        """
+        # 检查是否是 <<Modified>> 事件
+        # 如果是，需要手动重置 modified 标志，否则不会再次触发
+        if event and event.type == "2":  # 2 表示 VirtualEvent
+            self.text_widget.edit_modified(False)
+        
+        # 调用文件操作对象的 mark_as_modified 方法
+        # 这个方法会检查内容是否真的有修改，并更新窗口标题
+        self.file_ops.mark_as_modified()
 
     def run(self):
         """

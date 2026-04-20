@@ -47,11 +47,11 @@ TEXT_BG_COLOR = "white"
 # 文本区域前景色（文字颜色）
 TEXT_FG_COLOR = "black"
 
-# 选中文本的背景色
-SELECT_BG_COLOR = "#0078D7"  # Windows风格的蓝色
+# 选中文本的背景色（更柔和的蓝色，仅高亮文字，不显得太突兀）
+SELECT_BG_COLOR = "#C4E0FF"  # 浅蓝色背景
 
-# 选中文本的前景色
-SELECT_FG_COLOR = "white"
+# 选中文本的前景色（选中时文字颜色）
+SELECT_FG_COLOR = "#000000"  # 黑色文字
 
 # 插入光标颜色
 INSERT_CURSOR_COLOR = "black"
@@ -62,8 +62,8 @@ INSERT_CURSOR_WIDTH = 2
 # 是否自动换行
 # "none": 不换行，文字超出窗口时显示水平滚动条
 # "char": 按字符换行
-# "word": 按单词换行
-TEXT_WRAP = "none"
+# "word": 按单词换行（推荐，文字到达窗口边缘自动换行）
+TEXT_WRAP = "word"
 
 # ==========================================
 # 文件操作设置
@@ -104,3 +104,17 @@ AUTO_SAVE_INTERVAL = 300  # 5分钟
 
 # 是否启用自动保存（预留功能）
 AUTO_SAVE_ENABLED = False
+
+# ==========================================
+# 未保存状态标识设置
+# ==========================================
+
+# 未保存状态的标识符号（显示在文件名前面）
+UNSAVED_MARKER = "• "  # 使用圆点作为未保存标识
+
+# 未保存状态时标题的显示格式
+# 例如："• 未命名.txt - 简易记事本"
+UNSAVED_TITLE_FORMAT = "{marker}{filename} - {app_title}"
+
+# 已保存状态时标题的显示格式
+SAVED_TITLE_FORMAT = "{filename} - {app_title}"

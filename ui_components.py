@@ -261,9 +261,13 @@ class TextArea:
     文本区域类
     ==========
     该类创建并管理记事本的主要文本编辑区域，包括：
-    - 文本输入框（支持多行、换行）
-    - 垂直滚动条（文字超出窗口高度时显示）
-    - 水平滚动条（文字超出窗口宽度时显示，需关闭自动换行）
+    - 文本输入框（支持多行、自动换行）
+    - 垂直滚动条（仅当文字超出窗口高度时显示）
+    - 水平滚动条（仅当关闭自动换行且文字超出窗口宽度时显示）
+
+    改进功能：
+    1. 滚动条自动显示/隐藏：内容能显示时不显示滚动条，显示不开时才显示
+    2. 自动换行：文字到达窗口边缘时自动换行
     """
 
     def __init__(self, root_window):
@@ -290,6 +294,10 @@ class TextArea:
         self.frame.rowconfigure(0, weight=1)  # 第0行（文本区域行）权重为1
         self.frame.columnconfigure(0, weight=1)  # 第0列（文本区域列）权重为1
         
+        # ==========================================
+        # 创建滚动条（先创建，但先不显示）
+        # ==========================================
+        
         # 创建垂直滚动条
         # orient=tk.VERTICAL 表示垂直方向
         self.scrollbar_y = tk.Scrollbar(self.frame, orient=tk.VERTICAL)
@@ -298,24 +306,20 @@ class TextArea:
         # orient=tk.HORIZONTAL 表示水平方向
         self.scrollbar_x = tk.Scrollbar(self.frame, orient=tk.HORIZONTAL)
         
+        # 标记滚动条当前是否可见
+        self._scrollbar_y_visible = False
+        self._scrollbar_x_visible = False
+        
+        # ==========================================
         # 创建文本组件（Text widget）
-        # 参数说明：
-        # - master: 父组件（这里是frame）
-        # - wrap: 换行模式，"word"表示按单词换行，"char"按字符，"none"不换行
-        #        当wrap="none"时，文字超出窗口宽度会显示水平滚动条
-        # - font: 字体设置，元组格式：(字体名, 大小, 样式)
-        # - bg: 背景色
-        # - fg: 前景色（文字颜色）
-        # - selectbackground: 选中文本的背景色
-        # - selectforeground: 选中文本的前景色
-        # - insertbackground: 插入光标（光标）的颜色
-        # - insertwidth: 插入光标的宽度（像素）
-        # - undo: 是否启用撤销/重做功能，True表示启用
-        # - yscrollcommand: 垂直滚动的回调，关联到滚动条的set方法
-        # - xscrollcommand: 水平滚动的回调
+        # ==========================================
+        
+        # 创建文本组件
+        # 注意：这里不直接绑定 yscrollcommand 和 xscrollcommand 到 scrollbar.set
+        # 而是绑定到我们自定义的方法，以便实现滚动条的自动显示/隐藏
         self.text_widget = tk.Text(
             master=self.frame,
-            wrap=TEXT_WRAP,  # 从配置文件读取，"none"表示不换行，显示水平滚动条
+            wrap=TEXT_WRAP,  # 从配置文件读取，"word"表示自动换行
             font=(FONT_FAMILY, FONT_SIZE, FONT_STYLE),
             bg=TEXT_BG_COLOR,
             fg=TEXT_FG_COLOR,
@@ -324,8 +328,8 @@ class TextArea:
             insertbackground=INSERT_CURSOR_COLOR,
             insertwidth=INSERT_CURSOR_WIDTH,
             undo=True,  # 启用撤销功能
-            yscrollcommand=self.scrollbar_y.set,  # 垂直滚动关联
-            xscrollcommand=self.scrollbar_x.set  # 水平滚动关联
+            yscrollcommand=self._on_vertical_scroll,  # 自定义垂直滚动回调
+            xscrollcommand=self._on_horizontal_scroll  # 自定义水平滚动回调
         )
         
         # 配置垂直滚动条，使其控制文本区域的垂直滚动
@@ -335,18 +339,144 @@ class TextArea:
         # 配置水平滚动条，使其控制文本区域的水平滚动
         self.scrollbar_x.config(command=self.text_widget.xview)
         
-        # 使用grid布局管理器，更精确地控制组件位置
+        # ==========================================
+        # 布局组件
+        # ==========================================
+        
         # 文本区域放在第0行第0列，占满空间
         # sticky="nsew" 表示向四个方向拉伸
         self.text_widget.grid(row=0, column=0, sticky="nsew")
         
-        # 垂直滚动条放在第0行第1列，垂直方向拉伸
-        # sticky="ns" 表示只在垂直方向拉伸
-        self.scrollbar_y.grid(row=0, column=1, sticky="ns")
+        # 注意：滚动条先不显示，等待内容变化时自动决定是否显示
+        # 我们会在 _on_vertical_scroll 和 _on_horizontal_scroll 方法中
+        # 动态显示或隐藏滚动条
         
-        # 水平滚动条放在第1行第0列，水平方向拉伸
-        # sticky="ew" 表示只在水平方向拉伸
-        self.scrollbar_x.grid(row=1, column=0, sticky="ew")
+        # ==========================================
+        # 绑定额外事件
+        # ==========================================
+        
+        # 绑定窗口大小变化事件，用于重新检查是否需要滚动条
+        self.frame.bind("<Configure>", self._on_configure)
+        
+        # 绑定文本修改事件，用于重新检查是否需要滚动条
+        self.text_widget.bind("<<Modified>>", self._on_modified)
+
+    def _on_vertical_scroll(self, first, last):
+        """
+        垂直滚动回调（内部方法）
+        ======================
+        当文本区域的垂直视图发生变化时，Tkinter 会调用此方法。
+        
+        参数:
+            first: 当前可见内容的起始位置（0.0 到 1.0 之间的浮点数）
+            last: 当前可见内容的结束位置（0.0 到 1.0 之间的浮点数）
+        
+        例如：
+        - (0.0, 1.0): 所有内容都可见，不需要滚动条
+        - (0.0, 0.5): 只显示了上半部分，需要滚动条
+        """
+        # 先更新滚动条的位置
+        # 这是原来 scrollbar.set 做的事情
+        self.scrollbar_y.set(first, last)
+        
+        # 转换为浮点数
+        first = float(first)
+        last = float(last)
+        
+        # 判断是否需要显示垂直滚动条
+        # 如果 first == 0.0 且 last == 1.0，说明所有内容都可见，不需要滚动条
+        # 否则，说明有内容超出可视区域，需要显示滚动条
+        need_scrollbar = not (first == 0.0 and last == 1.0)
+        
+        # 只在状态改变时才更新显示（优化性能）
+        if need_scrollbar != self._scrollbar_y_visible:
+            self._scrollbar_y_visible = need_scrollbar
+            
+            if need_scrollbar:
+                # 显示垂直滚动条
+                self.scrollbar_y.grid(row=0, column=1, sticky="ns")
+            else:
+                # 隐藏垂直滚动条
+                # grid_remove() 会记住 grid 配置，方便后续重新显示
+                self.scrollbar_y.grid_remove()
+
+    def _on_horizontal_scroll(self, first, last):
+        """
+        水平滚动回调（内部方法）
+        ======================
+        当文本区域的水平视图发生变化时，Tkinter 会调用此方法。
+        
+        注意：
+        - 当 TEXT_WRAP = "word" 或 "char" 时，文本会自动换行
+        - 所以水平滚动条通常只在 TEXT_WRAP = "none" 时才需要显示
+        
+        参数:
+            first: 当前可见内容的起始位置（0.0 到 1.0 之间的浮点数）
+            last: 当前可见内容的结束位置（0.0 到 1.0 之间的浮点数）
+        """
+        # 如果启用了自动换行，水平滚动条永远不需要显示
+        if TEXT_WRAP in ("word", "char"):
+            # 确保水平滚动条是隐藏的
+            if self._scrollbar_x_visible:
+                self.scrollbar_x.grid_remove()
+                self._scrollbar_x_visible = False
+            return
+        
+        # 只有当 TEXT_WRAP = "none" 时，才需要考虑水平滚动条
+        
+        # 先更新滚动条的位置
+        self.scrollbar_x.set(first, last)
+        
+        # 转换为浮点数
+        first = float(first)
+        last = float(last)
+        
+        # 判断是否需要显示水平滚动条
+        need_scrollbar = not (first == 0.0 and last == 1.0)
+        
+        # 只在状态改变时才更新显示
+        if need_scrollbar != self._scrollbar_x_visible:
+            self._scrollbar_x_visible = need_scrollbar
+            
+            if need_scrollbar:
+                # 显示水平滚动条
+                self.scrollbar_x.grid(row=1, column=0, sticky="ew")
+            else:
+                # 隐藏水平滚动条
+                self.scrollbar_x.grid_remove()
+
+    def _on_configure(self, event=None):
+        """
+        窗口大小变化回调（内部方法）
+        ==========================
+        当窗口大小改变时，可能需要重新检查是否需要滚动条。
+        
+        但是，Tkinter 的 Text 组件在窗口大小改变时，
+        会自动调用 yscrollcommand 和 xscrollcommand，
+        所以通常不需要额外处理。
+        
+        这个方法主要是为了完整性和调试目的。
+        """
+        # 强制更新滚动条状态
+        # 调用 yview 和 xview 会触发 yscrollcommand 和 xscrollcommand
+        self.text_widget.yview("moveto", 0)
+        self.text_widget.xview("moveto", 0)
+
+    def _on_modified(self, event=None):
+        """
+        文本修改回调（内部方法）
+        ======================
+        当文本内容被修改时触发。
+        
+        注意：<<Modified>> 事件在修改后会被设置，
+        需要手动重置，否则不会再次触发。
+        """
+        # 重置 modified 标志，以便下次修改时能再次触发事件
+        self.text_widget.edit_modified(False)
+        
+        # 文本内容改变后，可能需要重新检查滚动条
+        # 但实际上，Text 组件在内容改变时会自动调用 yscrollcommand
+        # 所以这里不需要额外处理
 
 
 class StatusBar:
