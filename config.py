@@ -60,7 +60,10 @@ INSERT_CURSOR_COLOR = "black"
 INSERT_CURSOR_WIDTH = 2
 
 # 是否自动换行
-TEXT_WRAP = "word"  # 可选值: "none"(不换行), "char"(按字符换行), "word"(按单词换行)
+# "none": 不换行，文字超出窗口时显示水平滚动条
+# "char": 按字符换行
+# "word": 按单词换行
+TEXT_WRAP = "none"
 
 # ==========================================
 # 文件操作设置
@@ -83,8 +86,8 @@ DEFAULT_FILENAME = "未命名.txt"
 # 状态栏设置
 # ==========================================
 
-# 状态栏背景色
-STATUS_BAR_BG = "#f0f0f0"
+# 状态栏背景色（改为白色，去掉灰色背景）
+STATUS_BAR_BG = "white"
 
 # 状态栏高度
 STATUS_BAR_HEIGHT = 25
